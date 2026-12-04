@@ -1,0 +1,33 @@
+# Environments & Caches
+.venv/
+.tmp/
+.torch-cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Raw Datasets & Heavy Binary Checkpoints (download raw data from DACON)
+data/raw/
+data/cache/
+checkpoints/
+*.pt
+*.pth
+*.zip
+*.npz
+
+# LaTeX build intermediates (keep main.tex, references.bib, figures/, and main.pdf)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.toc
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

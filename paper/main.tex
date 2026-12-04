@@ -1,0 +1,448 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[letterpaper,top=0.80in,bottom=0.85in,left=0.68in,right=0.68in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\setlength{\parskip}{1.5pt}
+
+\title{\Large\bfseries Episode Shortcuts and Fault-Tolerant Multimodal Fusion in Smart-Greenhouse Crop Disease Diagnosis: A Three-Tier Benchmark and Reliability-Routing Study}
+
+\author{
+  Ishmam Rashid Bhuiyan\\[3pt]
+  {\normalsize Department of Computer Science and Engineering, BRAC University, Dhaka 1212, Bangladesh}\\
+  {\small\texttt{https://github.com/thinkiamparanoid2/greenhouse-multimodal-bench}}
+}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Multimodal crop-disease diagnosis systems that fuse leaf RGB imagery with greenhouse Internet-of-Things (IoT) microclimate telemetry routinely report $97\%$--$99\%$ classification accuracy, yet rarely audit spatio-temporal recording leakage or asymmetric hardware degradation. We conduct a forensic audit of the official ground-truth LG AI Research / DACON Smart-Greenhouse dataset ($5{,}767$ human-verified image--telemetry pairs across $6$ crops and $25$ disease-progression classes) and uncover a two-level shortcut hierarchy. First, $764$ raw telemetry logs interleave dual data loggers at identical timestamps, and standard stratified random splits share byte-identical $48$-hour CSV logs across $95.7\%$ of test samples, allowing a zero-learning SHA-1 hash lookup to achieve $90.85\%$ test accuracy. Second, constructing an undirected overlap graph over shared timestamp--temperature--humidity--dewpoint tuples collapses all $5{,}767$ samples ($785$ unique CSV hashes) into only $98$ independent physical greenhouse episodes, leaving six major classes with fewer than three episodes. To disentangle memorization from generalization, we establish a deterministic three-seed, three-tier benchmark (\emph{Random}, \emph{Session-Disjoint}, and \emph{Episode-Disjoint}) and evaluate nine unimodal, multimodal, and reliability-routed architectures across $21$ optical, photometric, and telemetry failure scenarios. Within monitored greenhouse episodes (\emph{Session-Disjoint}), standard clean-trained fusion (\texttt{FiLM}) improves clean Macro-F1 by $+7.08$ points over unimodal vision ($92.23\%$ vs.\ $89.67\%$ accuracy) but collapses to $25.40\%$--$65.95\%$ under severe camera or dual-stream corruption. Our Fault-Tolerant Reliability-Routed Multimodal Network (\texttt{FTRM-Net}) guarantees exact floating-point unimodal recovery under disconnected hardware, sustains $87.03\%$--$89.33\%$ accuracy under severe camera faults and $81.82\%$ under joint noise ($92.19\%$ at $80\%$ selective coverage), and exposes interpretable modality trust weights---while an equal-augmentation \texttt{GMU+CorrAug} ablation isolates fault-augmented training as the primary driver of raw corruption accuracy. Furthermore, a training-free Test-Time Out-of-Distribution Router (\texttt{TTR-OOD}) calibrated strictly on clean data preserves $100\%$ of clean \texttt{FiLM} accuracy ($92.23\%$) while boosting camera-corrupted accuracy to $76.97\%$--$84.02\%$. Across completely unseen greenhouses (\emph{Episode-Disjoint}), however, temporal IoT encoders drop from $84.69\%$ to $43.61\%$, sensor-first early-exit CNN compute savings collapse from $77.93\%$ to $6.37\%$, and $95\%$-nominal split conformal coverage degrades to $87.03\%$ clean and $11.81\%$--$41.05\%$ under drift, demonstrating why episode-grouped evaluation is indispensable for agricultural AI.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Plant pathology is governed by the classical \emph{disease triangle}: visible foliar symptoms emerge only when a susceptible host and a virulent pathogen interact under permissive microclimatic conditions such as prolonged leaf-surface wetness, elevated relative humidity, and low vapor pressure deficit (VPD)~\cite{agrios2005plant,allen1998crop}. Motivated by this biophysical coupling, commercial smart greenhouses increasingly pair camera inspections with continuous $10$-minute Internet-of-Things (IoT) telemetry (air temperature, relative humidity, and dew point) to diagnose foliar diseases across early, intermediate, and severe progression stages. Recent multimodal learning studies on smart-agriculture datasets frequently report $97\%$--$99\%$ diagnostic accuracy, attributing these gains to cross-modal synergy between foliar lesion appearance and ambient climate trajectories.
+
+Despite impressive headline numbers, real-world greenhouse deployment exposes two fundamental methodological blind spots that have gone largely unexamined in agricultural machine learning:
+
+\textbf{1. Hierarchical Spatio-Temporal Shortcut Leakage.} Unlike independent laboratory images, field and greenhouse surveys acquire dozens of leaf photographs during a single walkthrough while environmental loggers continuously record $24$--$48$ hour rolling microclimate windows. Under standard instance-level stratified random splitting, training and test photographs captured minutes apart inherit identical or heavily overlapping telemetry histories. As documented across medical imaging~\cite{roberts2021pitfalls}, ecological camera traps~\cite{beery2018recognition}, and data-centric ML audits~\cite{kaufman2012leakage,geirhos2020shortcut,kapoor2023leakage}, high-capacity encoders exploit shared recording contexts as facility-identification shortcuts rather than learning invariant biological mechanisms. Crucially, even deduplicating exact sensor files (\emph{session-disjoint} splitting) leaves overlapping $48$-hour weather windows intact when photographs are captured $10$--$60$ minutes apart inside the same greenhouse room.
+
+\textbf{2. Asymmetric Hardware Faults and Confounded Robustness Claims.} Commercial greenhouses are optically and electrically harsh environments: lens condensation causes severe defocus blur, over-canopy glare clips pixel intensities, aging thermistors exhibit calibration drift, wireless gateways drop telemetry packets, and individual sensors unplug entirely~\cite{hendrycks2019benchmarking,ma2022multimodal}. Clean-trained multimodal fusion heads (\texttt{Concat}, \texttt{GMU}~\cite{arevalo2020gated}, \texttt{FiLM}~\cite{perez2018film}, Cross-Attention~\cite{vaswani2017attention}) implicitly assume stationary input distributions; when one stream degrades out-of-distribution (OOD), unbounded feature activations corrupt the healthy stream. Conversely, studies proposing complex dynamic routing networks~\cite{han2021trusted,han2022multimodal} frequently train their proposed router with corruption or modality-dropout curricula while comparing against clean-trained baselines, confounding the contribution of the training data distribution with that of the routing architecture itself.
+
+In this work, we address both challenges through a rigorous forensic audit, benchmark reconstruction, and deployment reliability study on the official LG AI Research / DACON Smart-Greenhouse Crop Disease corpus ($5{,}767$ human-labeled paired instances across $6$ crops and $25$ \texttt{crop\_disease\_stage} classes). Rather than optimizing for leaked leaderboard metrics or relying on unlabeled test archives, we trace what multimodal models genuinely learn across within-facility monitoring versus cross-facility generalization, and quantify the exact engineering trade-offs among fault-augmented routing, clean-only test-time OOD routing, adaptive early-exit compute gating, and conformal risk calibration.
+
+\paragraph{Summary of Contributions.}
+\begin{enumerate}
+  \item \textbf{Two-Level Shortcut Audit and Three-Tier Benchmark Protocol (Sec.~\ref{sec:forensics}):} We identify $764$ raw CSV logs corrupted by interleaved dual-logger timestamps, show that standard random splits leak $95.7\%$ of test CSV hashes (enabling a zero-learning SHA-1 lookup table to reach $90.85\%$ accuracy), and construct a connected-component graph over shared timestamp--climate tuples that collapses all $5{,}767$ samples ($785$ sessions) into just $98$ physical greenhouse episodes. We release deterministic three-seed splits across \emph{Tier~0 (Random)}, \emph{Tier~1 (Session-Disjoint)}, and \emph{Tier~2 (Episode-Disjoint)}, alongside physically grounded VPD and dew-point depression sequence tensors.
+  \item \textbf{Fault-Tolerant Reliability Routing with Exact Unimodal Recovery and Controlled Ablation (Sec.~\ref{sec:ftrm}):} We formulate \texttt{FTRM-Net}, which routes calibrated unimodal predictions and bounded cross-modal residuals using $5$D physical stream-health descriptors, normalized predictive entropy, and gated symmetric Jensen--Shannon divergence. We prove \emph{Exact Unimodal Recovery} ($\|\ell_{\mathrm{final}} - \tilde{\ell}_k\|_\infty = 0$) when either sensor disconnects, and pair \texttt{FTRM-Net} with an equal-augmentation \texttt{GMU+CorrAug} ablation across $21$ corruption scenarios (holding out unseen corruption families and extreme Severity-$5$ intensities) to separate curriculum-driven accuracy from architectural guarantees.
+  \item \textbf{Training-Free Clean-Only Test-Time OOD Routing (Sec.~\ref{sec:ttrood}):} For deployments where synthetic fault simulation or retraining is undesirable, we introduce \texttt{TTR-OOD}, a post-hoc clean-manifold anomaly decay wrapper fit strictly on $100\%$ clean data. \texttt{TTR-OOD} incurs zero clean accuracy penalty ($92.23\%$) while rescuing camera-corrupted accuracy from $58.79\%$--$65.95\%$ to $76.97\%$--$84.02\%$ on monitored greenhouses.
+  \item \textbf{Operational Breakdown Analysis Across Episode Shift (Sec.~\ref{sec:deployment}):} We evaluate sensor-first adaptive early-exit inference~\cite{teerapittayanon2016branchynet} and split conformal prediction~\cite{angelopoulos2023conformal} across \emph{Session-Disjoint} versus \emph{Episode-Disjoint} regimes, demonstrating that non-exchangeable greenhouse episodes reduce early-exit CNN FLOPs savings from $77.93\%$ to $6.37\%$ and break nominal $95\%$ conformal coverage ($87.03\%$ clean; $11.81\%$--$41.05\%$ under drift/blur).
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Shortcut Learning and Data Leakage in Scientific ML.}
+Deep neural networks preferentially latch onto minimal-description spurious correlations whenever training and evaluation partitions share acquisition context~\cite{geirhos2020shortcut,kaufman2012leakage}. Kapoor and Narayanan~\cite{kapoor2023leakage} surveyed hundreds of ML-for-science studies and identified non-independent group splitting (temporal windows, subjects, or recording sites) as a pervasive driver of irreproducible claims. In medical imaging, Roberts et al.~\cite{roberts2021pitfalls} demonstrated that chest radiograph classifiers routinely memorize hospital scanner tokens, while Beery et al.~\cite{beery2018recognition} showed steep accuracy drops when wildlife classifiers encounter unseen camera-trap locations. In plant pathology, early CNN benchmarks on PlantVillage~\cite{mohanty2016using,ferentinos2018deep} achieved $>99\%$ accuracy on excised leaves photographed against uniform studio backgrounds, yet degraded below $35\%$--$50\%$ on in-field foliage~\cite{barbedo2018impact,boulent2019convolutional,singh2020plantdoc}. Our audit extends visual background critiques to \emph{multimodal environmental telemetry}, demonstrating that continuous greenhouse logs act as high-precision cryptographic and physical episode identifiers unless grouped via graph connected components.
+
+\paragraph{Multimodal Fusion and Missing/Corrupted Modalities.}
+Multimodal representation learning combines complementary views via feature concatenation, multiplicative gating (\texttt{GMU}~\cite{arevalo2020gated}), conditional affine modulation (\texttt{FiLM}~\cite{perez2018film}), or multi-head cross-attention~\cite{vaswani2017attention,baltrusaitis2019multimodal}. However, standard fusion architectures degrade sharply under missing or corrupted streams~\cite{hendrycks2019benchmarking,ma2022multimodal}. Trustworthy multi-view learning addresses modality unreliability through Dirichlet evidence parameterization (\texttt{TMC}~\cite{han2021trusted}) or feature/sample-level confidence gating (\texttt{MMDynamics}~\cite{han2022multimodal}). Yet pure decision-level convex combinations discard synergistic cross-modal feature interactions on clean inputs, whereas unconstrained feature fusion leaks out-of-range activations when a sensor unplugs or saturates. Furthermore, prior agricultural fusion studies rarely test whether dynamic routers outperform a simple gated unit trained under identical corruption augmentation, nor whether clean-only test-time OOD detection can recover robustness without synthetic fault training.
+
+\paragraph{Calibration, Selective Classification, Early-Exit, and Conformal Risk.}
+Safety-critical agricultural advisory requires calibrated probabilities~\cite{guo2017calibration} and selective abstention~\cite{geifman2017selective} when dual-stream failure renders automated diagnosis unsafe. Resource-constrained edge nodes also employ multi-stage cascades~\cite{teerapittayanon2016branchynet} to avoid invoking expensive vision backbones~\cite{howard2019searching} on routine samples, and split conformal prediction~\cite{angelopoulos2023conformal} to guarantee finite-sample marginal coverage $P(Y \in \mathcal{C}_\alpha(X)) \ge 1-\alpha$. Crucially, split conformal validity relies on \emph{exchangeability} between calibration and test data~\cite{tibshirani2019conformal,barber2023conformal}---an assumption violated when farms, seasons, or sensor hardware shift at deployment.
+
+\section{Dataset Forensics and Three-Tier Benchmark Protocol}
+\label{sec:forensics}
+
+\subsection{Ground-Truth Corpus and Raw Telemetry Defects}
+We audit the official LG AI Research / DACON Crop Disease Diagnosis dataset. While the public competition distributed $5{,}767$ labeled training archives alongside $51{,}906$ unlabeled competition test archives, prior community pipelines occasionally generated pseudo-labels on the $51{,}906$ unlabeled set and evaluated on random partitions of the combined pool---conflating teacher-model distillation with ground-truth accuracy. Our benchmark operates \emph{strictly} on the $5{,}767$ human-verified ground-truth samples ($0$ missing image or CSV files), spanning $6$ greenhouse crops ($1$: Strawberry, $2$: Tomato, $3$: Paprika, $4$: Cucumber, $5$: Chili Pepper, $6$: Grape) and $25$ composite \texttt{crop\_disease\_stage} classes encoding healthy (\texttt{00\_0}), early, intermediate, and severe foliar disease states.
+
+Inspecting all $5{,}767$ raw Korean sensor CSV logs uncovered three structural defects that distort naive time-series ingestion:
+\begin{enumerate}
+  \item \textbf{Reverse-chronological storage and dual-logger timestamp collisions:} Logs are stored newest-first under the Korean measurement-timestamp header (\emph{cheuk-jeong-si-gak}) at nominal $10$-minute intervals over $48$ hours ($T=288$ steps). However, $764$ of $5{,}767$ files ($13.2\%$) interleave rows from two distinct data loggers at identical timestamps (producing up to $590$ rows per file), which causes naive fixed-length array truncation to misalign diurnal phase by $24$ hours.
+  \item \textbf{Optional-sensor hardware shortcuts:} While indoor temperature, relative humidity, and dew point are recorded in $100\%$ of greenhouses, $\mathrm{CO}_2$ concentration is populated in $59.5\%$ of samples and solar irradiance in only $16.5\%$. Including raw missingness indicators for optional hardware allows classifiers to identify specific farms by sensor inventory rather than microclimate dynamics.
+  \item \textbf{Extreme tail sparsity in Grape:} Six Grape disease stages (\texttt{6\_a12\_2}, \texttt{6\_b5\_1}, \texttt{6\_b4\_1}, \texttt{6\_b4\_3}, \texttt{6\_a12\_1}, \texttt{6\_a11\_2}) contain between $12$ and $29$ total instances ($107$ samples combined), precluding statistically meaningful three-way group partitioning.
+\end{enumerate}
+
+\subsection{Chronological Reconstruction and Pathology Physics}
+To eliminate timestamp collisions and hardware-inventory shortcuts, we parse every CSV by grouping rows on exact measurement timestamp, averaging non-missing dual-logger measurements, sorting chronologically (oldest to newest), and aligning onto a uniform $T=288$ step ($48\text{ h} \times 10\text{ min}$) grid using the nine universally installed measurements: indoor air temperature $(T_{\mathrm{avg}}, T_{\mathrm{max}}, T_{\mathrm{min}})$, relative humidity $(\mathrm{RH}_{\mathrm{avg}}, \mathrm{RH}_{\mathrm{max}}, \mathrm{RH}_{\mathrm{min}})$, and dew point $(D_{\mathrm{avg}}, D_{\mathrm{max}}, D_{\mathrm{min}})$.
+
+Because fungal sporulation and bacterial infection depend nonlinearly on evaporative demand and leaf-surface condensation~\cite{agrios2005plant,allen1998crop}, we derive three physically grounded microclimate channels at each step $t \in \{1,\dots,288\}$:
+\begin{align}
+  e_s(T) &= 0.61078 \exp\!\left(\frac{17.27\, T}{T + 237.3}\right), \label{eq:magnus}\\
+  \mathrm{VPD}_t &= \max\!\Big(0,\; e_s(T_{\mathrm{avg},t}) \cdot \big(1 - \mathrm{RH}_{\mathrm{avg},t}/100\big)\Big), \label{eq:vpd}\\
+  \Delta T_{\mathrm{dew},t} &= T_{\mathrm{avg},t} - D_{\mathrm{avg},t}, \nonumber\\
+  \Delta T_{\mathrm{swing},t} &= \max(0,\, T_{\mathrm{max},t} - T_{\mathrm{min},t}), \label{eq:dew}
+\end{align}
+where $e_s(T)$ is the Magnus--Tetens saturation vapor pressure (kPa), $\mathrm{VPD}_t$ quantifies canopy transpiration stress, and $\Delta T_{\mathrm{dew},t} \to 0^\circ\mathrm{C}$ signals imminent leaf condensation. Appending binary observation indicator $v_t \in \{0,1\}$ yields chronological sequence tensor $X_{\mathrm{seq}} \in \mathbb{R}^{288 \times 13}$ alongside a $72$-dimensional summary vector $X_{\mathrm{stats}} \in \mathbb{R}^{72}$ (\texttt{mean}, \texttt{std}, \texttt{min}, \texttt{max}, \texttt{median}, \texttt{last} over the $12$ physical channels across valid steps). Channel-wise standardization $(\mu_{\mathrm{tr}}, \sigma_{\mathrm{tr}})$ is fit strictly on observed training timesteps ($v_t = 1$) per split and seed.
+
+\subsection{Session Hashing, Episode Graph, and Three-Tier Splits}
+First, we compute the SHA-1 digest (\texttt{session\_sha1}) of each raw CSV file, mapping the $5{,}767$ samples onto $785$ unique recording sessions (mean $7.35$ leaf photographs captured simultaneously per CSV). Under a standard $70/15/15$ stratified random split on the $19$ classes with $\ge 30$ samples ($N=5{,}660$), $95.72\%$ of test instances share an exact \texttt{session\_sha1} with the training set. A non-parametric \emph{Zero-Learning Session Lookup} baseline---which ignores images and neural weights entirely, returning the majority training label of the test sample's \texttt{session\_sha1} (defaulting to the global prior on unseen hashes)---achieves $\mathbf{90.85 \pm 0.66\%}$ test accuracy across seeds $\{42, 123, 999\}$.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/fig1_leakage_tiers.pdf}
+  \caption{\textbf{Three-tier shortcut audit on the official LG/DACON dataset ($3$-seed mean $\pm$ SD).} Under standard \emph{Random} splitting (Tier~0), $95.7\%$ exact CSV sharing allows a zero-learning hash lookup ($90.9\%$, dashed line) to nearly match neural IoT models ($94.4\%$--$95.3\%$). Enforcing \emph{Session-Disjoint} splitting (Tier~1) eliminates byte-identical CSVs and reveals genuine $+2.6\%$ accuracy / $+7.1\%$ Macro-F1 multimodal gain, yet $94.4\%$ of test samples still overlap $48$-hour greenhouse episodes. Enforcing \emph{Episode-Disjoint} splitting across unseen greenhouses (Tier~2) collapses temporal IoT trajectories ($43.6\%$) below static summaries ($72.1\%$), leaving unimodal vision ($86.3\%$) on par with multimodal fusion ($85.8\%$).}
+  \label{fig:leakage}
+\end{figure*}
+
+Second, eliminating exact CSV duplicates does not eliminate overlapping weather histories: two photographs taken $20$ minutes apart in the same greenhouse have distinct SHA-1 hashes yet share $99.3\%$ of their $48$-hour sensor trajectory. We construct an undirected graph $\mathcal{G} = (\mathcal{V}, \mathcal{E})$ over all $5{,}767$ samples where $(i,j) \in \mathcal{E}$ whenever samples $i$ and $j$ share at least one identical four-tuple $(\texttt{timestamp},\, T_{\mathrm{avg}},\, \mathrm{RH}_{\mathrm{avg}},\, D_{\mathrm{avg}})$ (rounded to $0.1$ sensor precision). Extracting connected components via Union--Find collapses all $5{,}767$ samples ($785$ CSV sessions) into just $\mathbf{98}$ \textbf{physical greenhouse episodes} (\texttt{episode\_id}), with zero shared environmental readings across distinct components.
+
+Auditing class support across these $98$ episodes exposes a severe identifiability bottleneck: among the $19$ classes with $\ge 30$ samples ($N=5{,}660$), \textbf{six classes} originate from fewer than three physical episodes---four from a \emph{single} episode (\texttt{2\_a5\_2} [$n=189$], \texttt{3\_b3\_1} [$n=166$], \texttt{5\_b7\_1} [$n=159$], \texttt{3\_b8\_1} [$n=153$]) and two from only two episodes (\texttt{5\_b6\_1} [$n=148$], \texttt{5\_00\_0} [$n=69$]). No three-way train/val/test split can hold out unseen episodes for a single-episode class. Accordingly, we establish three complementary, deterministic evaluation tiers across seeds $\{42, 123, 999\}$:
+\begin{itemize}
+  \item \textbf{Tier~0 (\texttt{random\_19cls}, $N=5{,}660$, $19$ classes):} Standard $70/15/15$ stratified random split ($3{,}962 / 849 / 849$), included strictly as a historical reference quantifying file-level memorization ($95.7\%$ CSV leak, $99.8\%$ episode overlap).
+  \item \textbf{Tier~1 (\texttt{session\_disjoint\_19cls}, $N=5{,}660$, $19$ classes):} Coverage-first multi-label group split over \texttt{session\_sha1} ($3{,}962 / 849 / 849$), guaranteeing $\mathcal{S}_{\mathrm{tr}} \cap \mathcal{S}_{\mathrm{val}} = \mathcal{S}_{\mathrm{tr}} \cap \mathcal{S}_{\mathrm{te}} = \mathcal{S}_{\mathrm{val}} \cap \mathcal{S}_{\mathrm{te}} = \emptyset$ ($0.0\%$ shared CSVs) and full $19$-class presence in every partition. Models \emph{continuous monitoring within instrumented greenhouses} ($94.4\%$ episode overlap).
+  \item \textbf{Tier~2 (\texttt{episode\_disjoint\_strict}, $N=4{,}776$, $13$ classes):} Coverage-first group split over \texttt{episode\_id} ($3{,}341 / 718 / 717$) across all $13$ classes with $\ge 30$ samples and $\ge 3$ independent episodes, guaranteeing $0.0\%$ CSV overlap and $0.0\%$ $48$-hour window overlap. Models \emph{zero-shot deployment to completely unseen greenhouses}.
+\end{itemize}
+
+\section{Methodology}
+\label{sec:method}
+
+Each instance provides an RGB leaf image $I \in [0,1]^{3 \times 224 \times 224}$, a standardized microclimate sequence $X_{\mathrm{seq}} \in \mathbb{R}^{288 \times 13}$ (or static vector $X_{\mathrm{stats}} \in \mathbb{R}^{72}$), and a binary hardware-presence mask $m = (m_{\mathrm{img}}, m_{\mathrm{iot}}) \in \{0,1\}^2$, where $m_k = 0$ indicates an offline or unplugged sensor stream.
+
+\subsection{Unimodal Encoders and Physical Health Descriptors}
+\paragraph{Visual Stream (\texttt{M0\_Image}).} We encode leaf images via \texttt{MobileNetV3-Large}~\cite{howard2019searching} initialized from \texttt{IMAGENET1K\_V2} (early feature blocks $0..8$ frozen, high-level blocks $9..16$ fine-tuned), projecting pooled $960$D representations through LayerNorm--Linear--GELU to latent $z_{\mathrm{img}} \in \mathbb{R}^{128}$ and unimodal logits $\ell_{\mathrm{img}} \in \mathbb{R}^C$. Directly from pre-normalized image $I$, we extract a deterministic $5$D physical image-health vector $q_{\mathrm{img}}(I) \in \mathbb{R}^5$: (i) log Laplacian variance $\log(1 + \mathrm{Var}(\nabla^2 I_{\mathrm{gray}}))$ measuring optical focus, (ii) mean luminance, (iii) luminance standard deviation (contrast), (iv) dynamic-range saturation/clipping fraction $\frac{1}{HW}\sum \mathbb{I}[I_{\mathrm{gray}} < 0.02 \lor I_{\mathrm{gray}} > 0.98]$, and (v) high-to-mid spatial gradient energy ratio.
+
+\paragraph{Microclimate Streams (\texttt{M1\_Stats} and \texttt{M1\_Temp}).} To test sequence capacity versus episode overfitting, we compare two IoT encoders: (a) \texttt{M1\_Stats\_IoT}, a compact two-layer LayerNorm--GELU MLP mapping $X_{\mathrm{stats}} \in \mathbb{R}^{72} \to z_{\mathrm{iot}} \in \mathbb{R}^{128}$; and (b) \texttt{M1\_Temp\_IoT}, a multi-scale temporal architecture combining a $1$D convolutional stem, three dilated residual Temporal Convolutional Network (TCN) blocks~\cite{bai2018empirical} with dilations $\{1,3,9\}$ (receptive field spanning $48$ hours), a bidirectional GRU, valid-step masked temporal attention, and a valid-masked $60$D global summary skip branch fused into $z_{\mathrm{iot}} \in \mathbb{R}^{128}$ and logits $\ell_{\mathrm{iot}} \in \mathbb{R}^C$. From $X_{\mathrm{seq}}$, we extract a deterministic $5$D physical telemetry-health vector $q_{\mathrm{iot}}(X_{\mathrm{seq}}) \in \mathbb{R}^5$: (i) valid observation fraction $\frac{1}{T}\sum_t v_t$, (ii) mean absolute standardized magnitude $|z|$ over valid steps, (iii) $95$th-percentile $|z|$ (capturing calibration drift and spikes), (iv) mean temporal first-difference $|\Delta X_t|$ (high-frequency jitter), and (v) dead/flatlined channel fraction ($\mathrm{Var}_t(X_{:,c}) < 10^{-5}$).
+
+\subsection{Standard Multimodal Fusion Baselines}
+To ensure strictly fair architectural comparisons, all multimodal heads attach to the \emph{exact same} trained per-seed unimodal backbones ($d=128$, zeroing $z_k \leftarrow m_k z_k$ when unplugged):
+\begin{enumerate}
+  \item \textbf{\texttt{E2\_Concat}:} LayerNorm--Linear--GELU--Dropout MLP over $[z_{\mathrm{img}};\, z_{\mathrm{iot}}] \in \mathbb{R}^{256}$.
+  \item \textbf{\texttt{E2\_Gated} (GMU~\cite{arevalo2020gated}):} Dimension-wise sigmoid gate $g = \sigma(W_g [z_{\mathrm{img}};\, z_{\mathrm{iot}}] + b_g) \in (0,1)^{128}$ producing $h = g \odot \tanh(W_v z_{\mathrm{img}}) + (1-g) \odot \tanh(W_s z_{\mathrm{iot}})$.
+  \item \textbf{\texttt{E2\_FiLM}~\cite{perez2018film}:} Microclimate embedding generates affine modulation parameters $(\gamma, \beta) = W_{\mathrm{film}} z_{\mathrm{iot}}$, conditioning visual features via $h = (1 + \gamma) \odot z_{\mathrm{img}} + \beta$ concatenated with $z_{\mathrm{iot}}$.
+  \item \textbf{\texttt{E2\_CrossAttn}~\cite{vaswani2017attention}:} Bidirectional $4$-head residual cross-attention over $4$ projected latent tokens per modality.
+\end{enumerate}
+
+\subsection{Fault-Tolerant Reliability-Routed Network (\texttt{FTRM-Net})}
+\label{sec:ftrm}
+Standard feature-level fusion lacks explicit modality validity constraints: severe camera noise or sensor drift drives unconstrained hidden activations that overwhelm the healthy stream, while pure logit averaging forfeits cross-modal synergy when both streams are clean. \texttt{FTRM-Net} resolves both limitations through calibrated reliability routing and presence-gated residual interaction.
+
+First, we fit scalar temperature parameters $(T_{\mathrm{img}}, T_{\mathrm{iot}}) > 0$ via post-hoc negative log-likelihood minimization on clean validation logits~\cite{guo2017calibration}, yielding calibrated unimodal logits $\tilde{\ell}_k = \ell_k / T_k$ and distributions $p_k = \mathrm{softmax}(\tilde{\ell}_k)$ for $k \in \{\mathrm{img}, \mathrm{iot}\}$. From each distribution we compute normalized Shannon entropy $\tilde{H}_k = -\frac{1}{\log C}\sum_{c=1}^C p_{k,c}\log p_{k,c} \in [0,1]$, top-$2$ probability margin $\delta_k = p_{k,(1)} - p_{k,(2)}$, and presence-gated symmetric Jensen--Shannon divergence:
+\begin{equation}
+  D_{\mathrm{JS}}(p_{\mathrm{img}} \parallel p_{\mathrm{iot}}) = \frac{m_{\mathrm{both}}}{2\log 2}\Big(\mathrm{KL}(p_{\mathrm{img}} \parallel \bar{p}) + \mathrm{KL}(p_{\mathrm{iot}} \parallel \bar{p})\Big),
+  \label{eq:js}
+\end{equation}
+where $\bar{p} = \frac{1}{2}(p_{\mathrm{img}} + p_{\mathrm{iot}})$ and $m_{\mathrm{both}} = m_{\mathrm{img}} m_{\mathrm{iot}} \in \{0,1\}$.
+
+A lightweight reliability scorer $g_\phi$ maps the $19$-dimensional diagnostic vector $\psi(x) = [q_{\mathrm{img}},\allowbreak q_{\mathrm{iot}},\allowbreak \tilde{H}_{\mathrm{img}},\allowbreak \tilde{H}_{\mathrm{iot}},\allowbreak \delta_{\mathrm{img}},\allowbreak \delta_{\mathrm{iot}},\allowbreak D_{\mathrm{JS}},\allowbreak \|z_{\mathrm{img}}\|_2/\sqrt{d},\allowbreak \|z_{\mathrm{iot}}\|_2/\sqrt{d},\allowbreak m_{\mathrm{img}},\allowbreak m_{\mathrm{iot}}]$ to raw reliability scores $\tilde{r} \in \mathbb{R}^2$ and bounded synergy gate $\alpha = 0.5\,\sigma(a_\phi(\psi(x))) \in (0, 0.5)$. Disconnected streams are hard-masked before normalization:
+\begin{equation}
+  r_k = \begin{cases} \tilde{r}_k, & m_k = 1,\\ -\infty, & m_k = 0, \end{cases}
+  \quad w = \mathrm{softmax}(r) = (w_{\mathrm{img}}, w_{\mathrm{iot}}).
+  \label{eq:weights}
+\end{equation}
+Simultaneously, weighted latent representations $\hat{z}_k = m_k (0.5 + 0.5 w_k) z_k$ feed a LayerNorm residual interaction MLP $f_\theta([\hat{z}_{\mathrm{img}};\, \hat{z}_{\mathrm{iot}}])$ producing cross-modal refinement logits $\ell_{\mathrm{syn}} \in \mathbb{R}^C$. The final prediction and composite epistemic/fault uncertainty score $u(x) \in [0,1]$ are:
+\begin{align}
+  \ell_{\mathrm{final}} &= (1 - \alpha m_{\mathrm{both}})\big(w_{\mathrm{img}}\tilde{\ell}_{\mathrm{img}} + w_{\mathrm{iot}}\tilde{\ell}_{\mathrm{iot}}\big) + (\alpha m_{\mathrm{both}})\,\ell_{\mathrm{syn}}, \label{eq:ftrm}\\
+  u(x) &= 0.5\,\tilde{H}(p_{\mathrm{final}}) + 0.3\,D_{\mathrm{JS}} + 0.2\,(1 - \max_k m_k). \label{eq:unc}
+\end{align}
+During training under mixed clean and corrupted minibatches (Sec.~\ref{sec:setup}), the router receives direct instance-level oracle reliability supervision derived from per-modality negative log-likelihoods $\mathcal{L}_k = -\log p_{k,y}$:
+\begin{align}
+  w^\star &= \mathrm{softmax}\!\left(-\frac{[\mathcal{L}_{\mathrm{img}},\, \mathcal{L}_{\mathrm{iot}}]}{\tau_r}\right), \nonumber\\
+  \mathcal{L}_{\mathrm{FTRM}} &= \mathcal{L}_{\mathrm{CE}}(\ell_{\mathrm{final}}, y) + \lambda_{\mathrm{KL}}\, m_{\mathrm{both}}\, \mathrm{KL}(w^\star \parallel w),
+  \label{eq:loss}
+\end{align}
+with $\tau_r = 0.5$ and $\lambda_{\mathrm{KL}} = 0.35$.
+
+\begin{proposition}[Exact Unimodal Recovery Under Hardware Disconnection]
+\label{prop:recovery}
+Suppose modality $j \in \{\mathrm{img}, \mathrm{iot}\}$ is disconnected ($m_j = 0$) while the complementary modality $k \neq j$ remains active ($m_k = 1$). Then for every input $x_k$ and arbitrary corrupted placeholder tensor on stream $j$, Eq.~\eqref{eq:weights}--\eqref{eq:ftrm} satisfy $w_k = 1$, $w_j = 0$, and $\ell_{\mathrm{final}}(x) \equiv \tilde{\ell}_k(x_k)$ identically.
+\end{proposition}
+\begin{proof}
+When $m_j = 0$ and $m_k = 1$, hard masking in Eq.~\eqref{eq:weights} sets $r_j = -\infty$ and $r_k \in \mathbb{R}$, so $w_k = e^{r_k}/(e^{r_k} + 0) = 1$ and $w_j = 0$. Moreover, $m_{\mathrm{both}} = m_k m_j = 0$, annihilating both the cross-modal disagreement term in Eq.~\eqref{eq:js} and the synergy branch $(\alpha m_{\mathrm{both}})\ell_{\mathrm{syn}}$ in Eq.~\eqref{eq:ftrm}, while $1 - \alpha m_{\mathrm{both}} = 1$. Substituting into Eq.~\eqref{eq:ftrm} yields $\ell_{\mathrm{final}} = 1 \cdot (1 \cdot \tilde{\ell}_k + 0 \cdot \tilde{\ell}_j) + 0 = \tilde{\ell}_k(x_k)$, completely invariant to stream $j$.
+\end{proof}
+
+\subsection{Clean-Only Test-Time OOD Routing (\texttt{TTR-OOD})}
+\label{sec:ttrood}
+Fault-augmented routers require specifying corruption families during training and trade a small fraction of clean peak accuracy ($\sim 1.1\%$) for broad corruption survival. To investigate how much fault tolerance is achievable \emph{with zero synthetic corruption training}, we formulate \texttt{TTR-OOD} around the clean-trained \texttt{E2\_FiLM} head and clean unimodal backbones.
+
+Using only clean training samples, we record the mean $\mu_k \in \mathbb{R}^6$ and standard deviation $\sigma_k \in \mathbb{R}^6$ of the $6$D descriptor $\xi_k(x) = [q_k(x);\, \|z_k(x)\|_2]$ for each modality $k \in \{\mathrm{img}, \mathrm{iot}\}$, defining root-mean-square standardized distance $d_k(x) = \sqrt{\frac{1}{6}\sum_{j=1}^6 ((\xi_{k,j}(x) - \mu_{k,j})/\sigma_{k,j})^2}$. On the clean validation set, we set threshold $\tau_k$ to the $95$th empirical percentile of $d_k(x)$. At test time, excess anomaly $e_k(x) = \max(0,\, d_k(x) - \tau_k)$ drives exponential reliability decay:
+\begin{equation}
+  \rho_k(x) = m_k \exp(-\beta\, e_k(x)), \quad \eta(x) = \min\!\big(\rho_{\mathrm{img}}(x),\, \rho_{\mathrm{iot}}(x)\big),
+  \label{eq:ttrood}
+\end{equation}
+with $\beta = 0.85$. Defining normalized fallback weights $\tilde{w}_k = \rho_k / (\rho_{\mathrm{img}} + \rho_{\mathrm{iot}})$ and temperature-calibrated logits $\tilde{\ell}_{\mathrm{film}}, \tilde{\ell}_{\mathrm{img}}, \tilde{\ell}_{\mathrm{iot}}$, \texttt{TTR-OOD} outputs:
+\begin{equation}
+  \ell_{\mathrm{TTR}} = \eta\,\tilde{\ell}_{\mathrm{film}} + (1 - \eta)\big(\tilde{w}_{\mathrm{img}}\tilde{\ell}_{\mathrm{img}} + \tilde{w}_{\mathrm{iot}}\tilde{\ell}_{\mathrm{iot}}\big).
+  \label{eq:ttr_blend}
+\end{equation}
+Inside the clean $95\%$ manifold ($d_k(x) \le \tau_k \implies e_k = 0$), $\rho_{\mathrm{img}} = \rho_{\mathrm{iot}} = 1$ and $\eta(x) = 1$, preserving \texttt{E2\_FiLM} predictions untouched; under severe camera blur or sensor drift ($e_k \gg 0$), $\eta(x) \to 0$ and prediction shifts smoothly to the uncorrupted unimodal expert.
+
+\subsection{Sensor-First Early-Exit and Split Conformal Sets}
+\label{sec:deployment_methods}
+\paragraph{Sensor-First Early-Exit.} Continuous $24/7$ camera capture and CNN inference (\texttt{MobileNetV3-Large}: $219.0\text{M}$ FLOPs per frame) dominate edge energy budgets compared to microclimate MLP inference (\texttt{StaticIoTMLP}: $0.02\text{M}$ FLOPs, a $10{,}950\times$ ratio). Given confidence threshold $\theta \in [0.60, 0.95]$, stage~$1$ evaluates $p_{\mathrm{iot}} = \mathrm{softmax}(\tilde{\ell}_{\mathrm{iot}})$; if $\max_c p_{\mathrm{iot},c} \ge \theta$, the node exits immediately without powering the camera, and otherwise wakes the camera to run \texttt{E2\_FiLM}.
+
+\paragraph{Split Conformal Calibration.} Following~\cite{angelopoulos2023conformal}, we compute validation nonconformity scores $s_i = 1 - \hat{p}_{y_i}(x_i)$ ($i = 1,\dots,n_{\mathrm{cal}}$) from temperature-scaled \texttt{E2\_FiLM} probabilities, set $\hat{q}_{1-\alpha}$ to the $\lceil(n_{\mathrm{cal}}+1)(1-\alpha)\rceil / n_{\mathrm{cal}}$ empirical quantile for target miscoverage $\alpha \in \{0.05, 0.10\}$, and form prediction sets $\mathcal{C}_\alpha(x) = \{c \in \{1,\dots,C\} : 1 - \hat{p}_c(x) \le \hat{q}_{1-\alpha}\}$ (defaulting to $\{\arg\max_c \hat{p}_c(x)\}$ if empty to measure singleton accuracy).
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Training Protocol and Equal-Augmentation Control.}
+All experiments run across three independent random seeds ($\{42, 123, 999\}$) on an NVIDIA RTX 3070 GPU in PyTorch. Within each $(\text{tier}, \text{seed})$ pair, \texttt{M0\_Image} ($18$ epochs, AdamW, $\mathrm{lr}=3\times 10^{-4}$, cosine schedule, label smoothing $0.05$), \texttt{M1\_Stats\_IoT} ($35$ epochs, $\mathrm{lr}=10^{-3}$), and \texttt{M1\_Temp\_IoT} ($35$ epochs, $\mathrm{lr}=8\times 10^{-4}$) are trained once on clean training data and frozen, ensuring all fusion heads share identical unimodal representations. Standard fusion baselines (\texttt{Concat}, \texttt{Gated}, \texttt{FiLM}, \texttt{CrossAttn}) are trained for $25$ epochs ($\mathrm{lr}=8\times 10^{-4}$) on clean features.
+
+To train \texttt{FTRM-Net} without contaminating hold-out fault evaluation, minibatches sample $40\%$ clean pairs, $20\%$ moderate camera corruptions (\texttt{defocus\_blur}, \texttt{gaussian\_noise}, \texttt{underexposure}, \texttt{low\_contrast} at severities $1$--$3$), $20\%$ moderate telemetry corruptions (\texttt{calibration\_drift}, \texttt{sensor\_noise}, \texttt{channel\_dropout}, \texttt{packet\_loss} at severities $1$--$3$), $10\%$ joint moderate corruptions, and $10\%$ random modality disconnection ($m \in \{(1,0), (0,1)\}$). Crucially, to isolate architectural effects from curriculum effects, we train \textbf{\texttt{GMU+CorrAug}}---an otherwise standard Gated Multimodal Unit---on the \emph{exact same} corruption and modality-dropout stream.
+
+\paragraph{21-Scenario Hardware Fault-Tolerance Suite.}
+At test time, all models are evaluated across $21$ deterministic scenarios grouped into nine operational categories: (1) \emph{Both Clean}; (2) \emph{Missing Modality} ($m=[1,0]$ sensor unplugged, $m=[0,1]$ camera offline); (3) \emph{Seen Camera Corruptions} (Severity~$3$ defocus blur, Gaussian noise, underexposure); (4) \emph{Strictly Unseen Camera Corruptions} (\texttt{motion\_blur} at Severities~$3,5$ and \texttt{overexposure} canopy glare at Severity~$4$, never seen during training); (5) \emph{Extreme Camera Corruptions} (unseen Severity~$5$ defocus blur, Gaussian noise, low contrast); (6) \emph{Seen Sensor Corruptions} (Severity~$3$ calibration drift $+2.8^\circ\mathrm{C}$, sensor noise); (7) \emph{Extreme Sensor Corruptions} (unseen Severity~$5$ drift $+5.0^\circ\mathrm{C}$, noise, $60\%$ channel dropout, $85\%$ packet loss); (8) \emph{Joint Dual-Stream Noise} (Severity~$3$); and (9) \emph{Unseen Joint Blur + Drift} (Severities~$3$ and $5$). Metrics include Top-$1$ Accuracy, Macro-F1 (capturing minority progression stages), Expected Calibration Error (ECE, $15$ bins), Area Under the Risk-Coverage Curve (AURC), and Selective Accuracy at $80\%$ coverage.
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Three-tier clean benchmark results ($3$-seed mean $\pm$ SD across seeds $\{42, 123, 999\}$).} \emph{CSV Leak} denotes the percentage of test samples sharing an exact byte-for-byte telemetry file with training; \emph{Ep.\ Overlap} denotes the percentage sharing a connected $48$-hour physical greenhouse episode.}
+  \label{tab:tier_clean}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llccccc}
+    \toprule
+    \textbf{Benchmark Tier} & \textbf{Model / Method} & \textbf{Modalities} & \textbf{CSV Leak} & \textbf{Ep.\ Overlap} & \textbf{Clean Acc.\ (\%)} & \textbf{Macro-F1} / \textbf{ECE $\downarrow$} \\
+    \midrule
+    \multirow{6}{*}{\shortstack[l]{\textbf{Tier 0: Random Split}\\($19$ classes, $N=5{,}660$)}}
+      & Zero-Learning CSV Lookup & SHA-1 Hash & $95.7\%$ & $99.8\%$ & $90.85 \pm 0.66$ & --- \\
+      & \texttt{M1\_Stats\_IoT} (72D MLP) & IoT Stats & $95.7\%$ & $99.8\%$ & $94.42 \pm 0.84$ & $0.8332 \pm 0.0219$ / $0.0196$ \\
+      & \texttt{M1\_Temp\_IoT} (TCN+BiGRU+VPD) & IoT Seq & $95.7\%$ & $99.8\%$ & $95.29 \pm 0.31$ & $0.8667 \pm 0.0095$ / $0.0218$ \\
+      & \texttt{M0\_Image} (MobileNetV3-L) & RGB Leaf & $95.7\%$ & $99.8\%$ & $96.43 \pm 0.60$ & $0.9015 \pm 0.0119$ / $0.0124$ \\
+      & \texttt{E2\_Concat} & RGB + IoT & $95.7\%$ & $99.8\%$ & $97.25 \pm 0.07$ & $0.9167 \pm 0.0063$ / $0.0110$ \\
+      & \texttt{E2\_FiLM} & RGB + IoT & $95.7\%$ & $99.8\%$ & $\mathbf{97.29 \pm 0.31}$ & $\mathbf{0.9176 \pm 0.0065}$ / $0.0125$ \\
+    \midrule
+    \multirow{10}{*}{\shortstack[l]{\textbf{Tier 1: Session-Disjoint}\\($19$ classes, $N=5{,}660$)\\{\footnotesize Monitored Greenhouses}}}
+      & \texttt{M1\_Stats\_IoT} (72D MLP) & IoT Stats & $0.0\%$ & $94.4\%$ & $84.49 \pm 3.27$ & $0.6931 \pm 0.0523$ / $0.0908$ \\
+      & \texttt{M1\_Temp\_IoT} (TCN+BiGRU+VPD) & IoT Seq & $0.0\%$ & $94.4\%$ & $84.69 \pm 1.64$ & $0.6770 \pm 0.0064$ / $0.0822$ \\
+      & \texttt{M0\_Image} (MobileNetV3-L) & RGB Leaf & $0.0\%$ & $94.4\%$ & $89.67 \pm 3.58$ & $0.7306 \pm 0.0313$ / $0.0597$ \\
+      & \texttt{E2\_Concat} (Clean-Trained) & RGB + IoT & $0.0\%$ & $94.4\%$ & $91.24 \pm 2.91$ & $0.7726 \pm 0.0251$ / $0.0449$ \\
+      & \texttt{E2\_Gated} (GMU, Clean-Trained) & RGB + IoT & $0.0\%$ & $94.4\%$ & $91.64 \pm 2.38$ & $0.7858 \pm 0.0094$ / $0.0429$ \\
+      & \texttt{E2\_CrossAttn} (Clean-Trained) & RGB + IoT & $0.0\%$ & $94.4\%$ & $91.56 \pm 2.73$ & $0.7872 \pm 0.0104$ / $0.0451$ \\
+      & \texttt{E2\_FiLM} (Clean-Trained) & RGB + IoT & $0.0\%$ & $94.4\%$ & $\mathbf{92.23 \pm 2.24}$ & $0.8014 \pm 0.0094$ / $0.0401$ \\
+      & \texttt{TTR-OOD} (Clean-Only Router) & RGB + IoT & $0.0\%$ & $94.4\%$ & $\mathbf{92.23 \pm 2.35}$ & $\mathbf{0.8020 \pm 0.0096}$ / $\mathbf{0.0375}$ \\
+      & \texttt{GMU + CorrAug} (Equal-Aug Ablation) & RGB + IoT & $0.0\%$ & $94.4\%$ & $91.87 \pm 2.45$ & $0.7794 \pm 0.0132$ / $0.0467$ \\
+      & \texttt{FTRM-Net} (Fault-Trained Router) & RGB + IoT & $0.0\%$ & $94.4\%$ & $91.09 \pm 3.12$ & $0.7644 \pm 0.0274$ / $0.0505$ \\
+    \midrule
+    \multirow{10}{*}{\shortstack[l]{\textbf{Tier 2: Episode-Disjoint}\\($13$ classes, $N=4{,}776$)\\{\footnotesize Unseen Greenhouses}}}
+      & \texttt{M1\_Temp\_IoT} (TCN+BiGRU+VPD) & IoT Seq & $0.0\%$ & $0.0\%$ & $43.61 \pm 3.39$ & $0.3149 \pm 0.0336$ / $0.2868$ \\
+      & \texttt{M1\_Stats\_IoT} (72D MLP) & IoT Stats & $0.0\%$ & $0.0\%$ & $72.06 \pm 2.10$ & $0.4878 \pm 0.0238$ / $0.2264$ \\
+      & \texttt{M0\_Image} (MobileNetV3-L) & RGB Leaf & $0.0\%$ & $0.0\%$ & $\mathbf{86.29 \pm 1.42}$ & $\mathbf{0.7322 \pm 0.0257}$ / $0.0736$ \\
+      & \texttt{E2\_Concat} (Clean-Trained) & RGB + IoT & $0.0\%$ & $0.0\%$ & $85.82 \pm 2.23$ & $0.7199 \pm 0.0134$ / $0.0806$ \\
+      & \texttt{E2\_Gated} (GMU, Clean-Trained) & RGB + IoT & $0.0\%$ & $0.0\%$ & $84.94 \pm 4.88$ & $0.7175 \pm 0.0379$ / $0.0770$ \\
+      & \texttt{E2\_CrossAttn} (Clean-Trained) & RGB + IoT & $0.0\%$ & $0.0\%$ & $79.22 \pm 15.62$ & $0.7086 \pm 0.0804$ / $0.1161$ \\
+      & \texttt{E2\_FiLM} (Clean-Trained) & RGB + IoT & $0.0\%$ & $0.0\%$ & $84.57 \pm 3.04$ & $0.6858 \pm 0.0488$ / $0.0785$ \\
+      & \texttt{TTR-OOD} (Clean-Only Router) & RGB + IoT & $0.0\%$ & $0.0\%$ & $84.52 \pm 3.11$ & $0.6839 \pm 0.0502$ / $\mathbf{0.0692}$ \\
+      & \texttt{GMU + CorrAug} (Equal-Aug Ablation) & RGB + IoT & $0.0\%$ & $0.0\%$ & $80.66 \pm 7.30$ & $0.6920 \pm 0.0289$ / $0.1074$ \\
+      & \texttt{FTRM-Net} (Fault-Trained Router) & RGB + IoT & $0.0\%$ & $0.0\%$ & $82.57 \pm 5.82$ & $0.7162 \pm 0.0217$ / $0.1008$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\section{Empirical Results and Analysis}
+\label{sec:results}
+
+\subsection{Three-Tier Shortcut Audit: File Lookup vs.\ Episode Generalization}
+Table~\ref{tab:tier_clean} and Figure~\ref{fig:leakage} trace model performance as recording shortcuts are progressively removed:
+
+\paragraph{Tier~0 (Random Split) Is Dominated by Session Memorization.}
+On \texttt{random\_19cls}, unimodal microclimate encoders score $94.42\%$ (\texttt{M1\_Stats}) and $95.29\%$ (\texttt{M1\_Temp}), creating the illusion that $48$-hour temperature and humidity curves alone diagnose $19$ fine-grained crop-disease stages with near-human precision. In reality, our zero-learning SHA-1 hash lookup reaches $90.85\%$, proving that $>95\%$ of apparent environmental predictive power under random splitting reflects exact CSV memorization. Visual accuracy ($96.43\%$) is similarly inflated by near-duplicate photographs taken minutes apart on the same plant row.
+
+\paragraph{Tier~1 (Session-Disjoint) Validates Intra-Greenhouse Fusion.}
+Removing byte-identical CSVs drops \texttt{M0\_Image} to $89.67\%$ ($0.7306$ Macro-F1) and \texttt{M1\_Temp\_IoT} to $84.69\%$ ($0.6770$ Macro-F1). Here, clean multimodal fusion (\texttt{E2\_FiLM}) achieves $\mathbf{92.23 \pm 2.24\%}$ accuracy and $\mathbf{0.8014 \pm 0.0094}$ Macro-F1---a substantial $\mathbf{+7.08}$ point Macro-F1 improvement over unimodal vision alongside lower calibration error ($\mathrm{ECE} = 0.0401$ vs.\ $0.0597$). However, because $94.4\%$ of held-out sessions still overlap an existing $48$-hour greenhouse episode, this gain reflects \emph{within-facility monitoring} (where historical weather context disambiguates visually subtle early lesions on monitored crops) rather than cross-farm transfer.
+
+\paragraph{Tier~2 (Episode-Disjoint) Exposes Cross-Greenhouse Shortcut Collapse.}
+When evaluated on completely unseen greenhouses ($0.0\%$ shared $48$-hour weather windows across the $13$ multi-episode classes), two striking inversions occur. First, the high-capacity temporal encoder \texttt{M1\_Temp\_IoT} collapses from $84.69\%$ to $\mathbf{43.61\%}$ ($0.3149$ Macro-F1), whereas the low-capacity $72$D summary MLP \texttt{M1\_Stats\_IoT} retains $\mathbf{72.06\%}$ ($0.4878$ Macro-F1). With only $98$ physical episodes in the entire corpus ($\sim 3$--$15$ episodes per class), $1$D-TCN and BiGRU filters memorize exact room-specific diurnal weather curves that fail to repeat in new facilities, whereas coarse summary statistics capture broader seasonal crop envelopes ($T_{\mathrm{avg}}, \mathrm{VPD}$). Second, unimodal leaf vision (\texttt{M0\_Image}: $\mathbf{86.29\%}$ accuracy, $\mathbf{0.7322}$ Macro-F1) slightly outperforms every multimodal architecture (\texttt{E2\_Concat}: $85.82\%$ / $0.7199$ F1; \texttt{E2\_FiLM}: $84.57\%$ / $0.6858$ F1), because injecting noisy out-of-episode IoT embeddings perturbs visual decision boundaries on clean leaves.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig2_fault_tolerance_suite.pdf}
+  \caption{\textbf{Hardware fault-tolerance across clean, disconnected, unseen, and extreme Severity-$5$ corruptions on \emph{Session-Disjoint} ($3$-seed mean $\pm$ SD).} Clean-trained fusion heads (\texttt{Concat}, \texttt{FiLM}) collapse under optical/photometric camera degradation and simultaneous dual-stream noise. Clean-only \texttt{TTR-OOD} preserves $100\%$ of clean \texttt{FiLM} accuracy while rescuing single-stream camera faults without synthetic corruption training; fault-trained \texttt{FTRM-Net} and \texttt{GMU+CorrAug} maintain $86.5\%$--$89.3\%$ under severe camera faults and $>81\%$ under joint noise.}
+  \label{fig:fault_suite}
+\end{figure*}
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Hardware fault-tolerance benchmark on Tier~1 (\texttt{session\_disjoint\_19cls}, $3$-seed mean Acc.\ \% / Macro-F1, plus Selective Acc.\ @ $80\%$ coverage in parentheses for key rows).} Groups $4$, $5$, $7$, and $9$ evaluate strictly unseen corruption types (\texttt{motion\_blur}, \texttt{overexposure}) or unseen extreme Severity-$5$ intensities.}
+  \label{tab:fault_session}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Failure Scenario Group} & \textbf{\texttt{M0\_Image}} & \textbf{\texttt{M1\_Temp}} & \textbf{\texttt{E2\_Concat}} & \textbf{\texttt{E2\_FiLM}} & \textbf{\texttt{TTR-OOD} (Clean)} & \textbf{\texttt{GMU+CorrAug}} & \textbf{\texttt{FTRM-Net}} \\
+    \midrule
+    1. Both Clean ($m=[1,1]$) & $89.7$ / $.731$ & $84.7$ / $.677$ & $91.2$ / $.773$ & $\mathbf{92.2}$ / $.801$ & $\mathbf{92.2}$ / $\mathbf{.802}$ & $91.9$ / $.779$ & $91.1$ / $.764$ \\
+    2. Missing Stream ($m\in\{[1,0],[0,1]\}$) & $51.0$ / $.371$ & $48.5$ / $.344$ & $\mathbf{87.7}$ / $.713$ & $87.1$ / $.716$ & $87.2$ / $.704$ & $87.6$ / $\mathbf{.723}$ & $87.2$ / $.704$ \\
+    3. Camera Corrupted (Seen Sev 3) & $34.0$ / $.196$ & $84.7$ / $.677$ & $61.7$ / $.486$ & $65.9$ / $.540$ & $84.0$ / $.681$ & $88.5$ / $.728$ & $\mathbf{89.3}$ / $\mathbf{.736}$ \\
+    4. Camera Unseen (\texttt{motion}, \texttt{glare}) & $42.9$ / $.252$ & $84.7$ / $.677$ & $81.5$ / $.614$ & $81.0$ / $.615$ & $83.7$ / $.647$ & $\mathbf{87.8}$ / $\mathbf{.719}$ & $86.9$ / $.693$ \\
+    5. Camera Extreme (Unseen Sev 5) & $20.6$ / $.099$ & $84.7$ / $.677$ & $56.6$ / $.446$ & $58.8$ / $.477$ & $77.0$ / $.626$ & $86.5$ / $.701$ & $\mathbf{87.0}$ / $\mathbf{.703}$ \\
+    6. Sensor Drift / Noise (Seen Sev 3) & $89.7$ / $.731$ & $39.6$ / $.254$ & $89.1$ / $.724$ & $87.3$ / $.701$ & $86.9$ / $.697$ & $\mathbf{90.1}$ / $\mathbf{.752}$ & $89.8$ / $.745$ \\
+    7. Sensor Extreme (Unseen Sev 5) & $\mathbf{89.7}$ / $.731$ & $20.9$ / $.079$ & $88.0$ / $.709$ & $87.2$ / $.699$ & $89.6$ / $.732$ & $89.4$ / $\mathbf{.741}$ & $89.2$ / $.735$ \\
+    8. Joint Noise (Sev 3, Dual Fault) & $16.5$ / $.027$ & $53.2$ / $.372$ & $22.3$ / $.132$ & $25.4$ / $.152$ & $21.4$ / $.108$ & $81.3$ / $.599$ & $\mathbf{81.8}$ / $\mathbf{.614}$ \\
+    \quad {\scriptsize $\hookrightarrow$ \emph{Selective Acc.\ @ $80\%$ Coverage}} & {\scriptsize $(19.6\%)$} & {\scriptsize $(62.4\%)$} & {\scriptsize $(24.9\%)$} & {\scriptsize $(29.3\%)$} & {\scriptsize $(20.9\%)$} & {\scriptsize $(91.7\%)$} & {\scriptsize $(\mathbf{92.2\%})$} \\
+    9. Joint Blur + Drift (Unseen Sev 3/5) & $20.2$ / $.130$ & $23.0$ / $.089$ & $31.3$ / $.161$ & $27.8$ / $.150$ & $22.4$ / $.123$ & $\mathbf{40.2}$ / $\mathbf{.233}$ & $34.9$ / $.202$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Hardware fault-tolerance benchmark on Tier~2 (\texttt{episode\_disjoint\_strict}, $13$ classes across unseen greenhouses, $3$-seed mean Acc.\ \% / Macro-F1).} Even though unseen-greenhouse IoT accuracy is capped at $43.6\%$, clean multimodal fusion and \texttt{TTR-OOD} still outperform degraded vision ($33.5\% \to 50.1\%$--$51.2\%$) when the camera blurs severely.}
+  \label{tab:fault_episode}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Failure Scenario Group (Unseen Farms)} & \textbf{\texttt{M0\_Image}} & \textbf{\texttt{M1\_Temp}} & \textbf{\texttt{E2\_Concat}} & \textbf{\texttt{E2\_FiLM}} & \textbf{\texttt{TTR-OOD} (Clean)} & \textbf{\texttt{GMU+CorrAug}} & \textbf{\texttt{FTRM-Net}} \\
+    \midrule
+    1. Both Clean ($m=[1,1]$) & $\mathbf{86.3}$ / $\mathbf{.732}$ & $43.6$ / $.315$ & $85.8$ / $.720$ & $84.6$ / $.686$ & $84.5$ / $.684$ & $80.7$ / $.692$ & $82.6$ / $.716$ \\
+    2. Missing Stream ($m\in\{[1,0],[0,1]\}$) & $43.4$ / $.366$ & $22.0$ / $.158$ & $\mathbf{65.4}$ / $.552$ & $63.8$ / $.541$ & $64.9$ / $.524$ & $64.4$ / $\mathbf{.553}$ & $64.9$ / $.524$ \\
+    3. Camera Corrupted (Seen Sev 3) & $45.0$ / $.206$ & $43.6$ / $.315$ & $\mathbf{60.1}$ / $.340$ & $59.4$ / $.360$ & $57.8$ / $.374$ & $51.8$ / $.419$ & $49.0$ / $\mathbf{.422}$ \\
+    4. Camera Unseen (\texttt{motion}, \texttt{glare}) & $45.7$ / $.213$ & $43.6$ / $.315$ & $\mathbf{63.5}$ / $.356$ & $60.0$ / $.342$ & $52.0$ / $.321$ & $50.1$ / $.369$ & $51.2$ / $\mathbf{.379}$ \\
+    5. Camera Extreme (Unseen Sev 5) & $33.5$ / $.126$ & $43.6$ / $.315$ & $\mathbf{51.2}$ / $.295$ & $45.9$ / $.289$ & $50.1$ / $.337$ & $48.9$ / $.378$ & $47.5$ / $\mathbf{.393}$ \\
+    6. Sensor Drift / Noise (Seen Sev 3) & $\mathbf{86.3}$ / $\mathbf{.732}$ & $19.0$ / $.126$ & $82.9$ / $.660$ & $74.9$ / $.598$ & $75.5$ / $.616$ & $83.0$ / $.689$ & $83.9$ / $.702$ \\
+    7. Sensor Extreme (Unseen Sev 5) & $\mathbf{86.3}$ / $\mathbf{.732}$ & $13.0$ / $.063$ & $82.2$ / $.678$ & $75.4$ / $.607$ & $80.9$ / $.682$ & $82.9$ / $.696$ & $83.3$ / $.707$ \\
+    8. Joint Noise (Sev 3, Dual Fault) & $35.1$ / $.040$ & $29.5$ / $.210$ & $35.4$ / $.058$ & $36.9$ / $.102$ & $35.4$ / $.067$ & $\mathbf{45.9}$ / $\mathbf{.334}$ & $45.7$ / $.332$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{Fault Tolerance, Equal-Augmentation Ablation, and Clean-Only Routing}
+Tables~\ref{tab:fault_session}--\ref{tab:fault_episode} and Figure~\ref{fig:fault_suite} reveal four core engineering trade-offs across the $21$-scenario fault benchmark:
+
+\paragraph{1. Vulnerability of Standard Clean-Trained Fusion.}
+On \emph{Session-Disjoint} (Table~\ref{tab:fault_session}), when lens condensation or sensor noise degrades the camera (Groups~$3$ and $5$), unimodal \texttt{M0\_Image} collapses to $34.04\%$ and $20.61\%$. Clean-trained \texttt{Concat}, \texttt{GMU}, \texttt{FiLM}, and \texttt{CrossAttn} pull down the healthy $84.69\%$ IoT stream to $54.59\%$--$65.95\%$ because out-of-distribution visual embeddings generate large uncalibrated logits. Similarly, under Severity-$5$ thermistor drift (Group~$7$), \texttt{FiLM} degrades clean $89.67\%$ vision down to $87.24\%$ (and from $86.29\%$ down to $75.38\%$ on \emph{Episode-Disjoint}, Table~\ref{tab:fault_episode}). Under simultaneous joint noise (Group~$8$), clean-trained fusion suffers catastrophic failure ($22.34\%$--$25.40\%$, $\mathrm{AURC} = 0.484$--$0.521$).
+
+\paragraph{2. Disentangling Curriculum vs.\ Architecture (\texttt{FTRM-Net} vs.\ \texttt{GMU+CorrAug}).}
+On \emph{Session-Disjoint}, \texttt{FTRM-Net} restores Seen Severity-$3$ camera accuracy to $\mathbf{89.33\%}$ ($+23.39$ points over \texttt{FiLM}), unseen \texttt{motion\_blur}/\texttt{overexposure} to $86.89\%$, unseen Extreme Severity-$5$ camera faults to $\mathbf{87.03\%}$ ($+28.24$ points over \texttt{FiLM}), and simultaneous joint noise to $\mathbf{81.82\%}$ ($\mathbf{92.19\%}$ at $80\%$ selective coverage). Crucially, our equal-augmentation ablation \texttt{GMU+CorrAug} matches or slightly exceeds \texttt{FTRM-Net} on clean inputs ($91.87\%$ vs.\ $91.09\%$), unseen camera types ($87.84\%$ vs.\ $86.89\%$), and unseen joint blur+drift ($40.18\%$ vs.\ $34.92\%$). This controlled comparison proves an essential methodological lesson: \emph{exposure to simulated corruptions and modality dropout accounts for the vast majority of raw accuracy gains}, rather than complex routing algebra alone. Where \texttt{FTRM-Net} provides genuine structural value over \texttt{GMU+CorrAug} is (i) \textbf{exact floating-point unimodal invariance} when a cable unplugs ($\max |\ell_{\mathrm{final}} - \tilde{\ell}_k| = 0.00 \times 10^0$ verified in automated unit tests, whereas \texttt{GMU} passes zero-vectors through nonlinear biases), (ii) slightly stronger survival at unseen extreme Severity-$5$ camera corruptions ($87.03\%$ vs.\ $86.53\%$) and joint noise ($81.82\%$ vs.\ $81.27\%$), and (iii) explicit, human-auditable $0$--$100\%$ modality trust attribution.
+
+\paragraph{3. Zero-Tax Robustness via Clean-Only \texttt{TTR-OOD}.}
+Fault-augmented training (\texttt{FTRM-Net}, \texttt{GMU+CorrAug}) trades $0.36$--$1.14$ percentage points of clean accuracy relative to clean \texttt{FiLM} ($92.23\%$). By contrast, \texttt{TTR-OOD}---trained $100\%$ on clean data with zero synthetic corruptions---matches \texttt{FiLM} identically on clean test data ($\mathbf{92.23\%}$ accuracy, $\mathbf{0.8020}$ Macro-F1, best overall $\mathrm{ECE} = \mathbf{0.0375}$) while rescuing Seen Severity-$3$ camera faults from $65.95\% \to \mathbf{84.02\%}$, Extreme Severity-$5$ camera faults from $58.79\% \to \mathbf{76.97\%}$, and Extreme Severity-$5$ sensor faults from $87.24\% \to \mathbf{89.63\%}$ (recovering full unimodal visual accuracy). On \emph{Episode-Disjoint} (Table~\ref{tab:fault_episode}), \texttt{TTR-OOD} improves Extreme Severity-$5$ sensor drift over clean \texttt{FiLM} by $+5.53$ points ($80.92\%$ vs.\ $75.38\%$) and Extreme Severity-$5$ camera blur by $+4.18$ points ($50.09\%$ vs.\ $45.90\%$). Its strict ceiling appears only when \emph{both} streams fail simultaneously ($21.36\%$ on joint noise), where clean-trained unimodal backbones have no denoised fallback representation.
+
+\begin{figure*}[t]
+  \centering
+  \begin{minipage}[t]{0.54\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_modality_trust_routing.pdf}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.44\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_selective_abstention.pdf}
+  \end{minipage}
+  \caption{\textbf{Left:} Dynamic modality trust attribution ($w_{\mathrm{img}}, w_{\mathrm{iot}}$) produced by \texttt{FTRM-Net} across hardware states (\emph{Session-Disjoint}). Trust shifts continuously from balanced clean fusion ($0.567 / 0.433$) toward microclimate under camera blur/noise ($w_{\mathrm{img}} \to 0.070$) and toward vision under sensor drift ($w_{\mathrm{img}} \to 0.912$), snapping exactly to $1.000 / 0.000$ when hardware disconnects. \textbf{Right:} Selective classification at $80\%$ coverage via composite uncertainty $u(x)$ under dual-stream degradation.}
+  \label{fig:routing_selective}
+\end{figure*}
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{\texttt{FTRM-Net} mean routing weights ($w_{\mathrm{img}}, w_{\mathrm{iot}}$) and composite uncertainty $u(x)$ across representative hardware states (\texttt{session\_disjoint\_19cls}).}}
+  \label{tab:weights}
+  \footnotesize
+  \setlength{\tabcolsep}{4.2pt}
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Hardware Scenario} & $w_{\mathrm{img}}$ & $w_{\mathrm{iot}}$ & \textbf{Unc.\ $u(x)$} \\
+    \midrule
+    Sensor Unplugged ($m=[1,0]$) & $\mathbf{1.000}$ & $0.000$ & $0.051$ \\
+    Sensor Drift (Unseen Sev 5) & $\mathbf{0.912}$ & $0.088$ & $0.066$ \\
+    Packet Loss ($85\%$, Sev 5) & $\mathbf{0.903}$ & $0.097$ & $0.071$ \\
+    Sensor Noise (Unseen Sev 5) & $\mathbf{0.830}$ & $0.170$ & $0.067$ \\
+    Both Streams Clean ($m=[1,1]$) & $0.567$ & $0.433$ & $0.058$ \\
+    Motion Blur (Unseen Sev 5) & $0.329$ & $\mathbf{0.671}$ & $0.133$ \\
+    Overexposure Glare (Unseen Sev 4) & $0.312$ & $\mathbf{0.688}$ & $0.109$ \\
+    Defocus Blur (Seen Sev 3) & $0.184$ & $\mathbf{0.816}$ & $0.090$ \\
+    Defocus Blur (Unseen Sev 5) & $0.074$ & $\mathbf{0.926}$ & $0.097$ \\
+    Camera Noise (Unseen Sev 5) & $0.070$ & $\mathbf{0.930}$ & $0.099$ \\
+    Camera Offline ($m=[0,1]$) & $0.000$ & $\mathbf{1.000}$ & $0.098$ \\
+    \midrule
+    Joint Blur + Drift (Unseen Sev 3) & $0.453$ & $0.547$ & $\mathbf{0.368}$ \\
+    Joint Blur + Drift (Extreme Sev 5) & $0.552$ & $0.448$ & $\mathbf{0.443}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Dynamic Modality Attribution and Selective Abstention}
+Table~\ref{tab:weights} and Figure~\ref{fig:routing_selective} inspect \texttt{FTRM-Net}'s internal telemetry diagnostics. On clean pairs, the router assigns $w_{\mathrm{img}} = 0.567$ and $w_{\mathrm{iot}} = 0.433$ with low composite uncertainty ($u = 0.058$). Under unseen Severity-$5$ camera Gaussian noise or defocus blur, visual trust drops $8\times$ to $w_{\mathrm{img}} = 0.070$ and $0.074$, shifting $>92.6\%$ weight onto clean microclimate trajectories. Conversely, under unseen Severity-$5$ sensor calibration drift ($+5.0^\circ\mathrm{C}$) or $85\%$ wireless packet loss, $w_{\mathrm{img}}$ rises to $0.912$ and $0.903$. Even on strictly unseen optical corruptions (\texttt{motion\_blur}, \texttt{overexposure}), Laplacian focus drop and pixel-clipping statistics shift $67.1\%$--$68.8\%$ trust to the IoT stream without retraining. Finally, when both streams fail simultaneously under Extreme Severity-$5$ blur and drift, $u(x)$ surges $\mathbf{7.6\times}$ ($0.058 \to 0.443$), enabling selective abstention on the top $20\%$ most uncertain samples to lift joint-noise accuracy from $81.82\%$ to $\mathbf{92.19\%}$ ($\mathrm{AURC} = 0.0367$, vs.\ $0.4843$ for \texttt{FiLM}).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figures/fig5_episode_shift_breakdown.pdf}
+  \caption{\textbf{Operational breakdown of deployment optimizations across \emph{Session-Disjoint} (green) vs.\ \emph{Episode-Disjoint} (orange).} \textbf{(a)} Sensor-first early-exit saves $77.9\%$ of camera/CNN FLOPs at zero accuracy loss ($92.3\%$) inside monitored episodes, whereas on unseen greenhouses compute savings shrink to $6.4\%$ before accuracy drops sharply. \textbf{(b)} Split conformal prediction ($\alpha=0.05$, nominal $95\%$ dashed line) under-covers even on clean test episodes ($89.6\%$ and $87.0\%$) due to group non-exchangeability and collapses ($3.1\%$--$41.1\%$) under severe drift and blur.}
+  \label{fig:episode_breakdown}
+\end{figure*}
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Operational deployment trade-offs across split tiers ($3$-seed mean):} (Top) Sensor-first early-exit compute Pareto; (Bottom) Split conformal prediction sets at $\alpha=0.05$ ($95.0\%$ nominal target).}
+  \label{tab:deployment}
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{llcccc}
+    \toprule
+    \multicolumn{6}{l}{\textbf{A. Sensor-First Early-Exit Cascade (\texttt{StaticIoT} $\to$ \texttt{FiLM})}} \\
+    \textbf{Tier} & \textbf{Thresh.\ $\theta$} & \textbf{FLOPs Saved} & \textbf{Cam Wake} & \textbf{Acc.\ (\%)} & \textbf{Macro-F1} \\
+    \midrule
+    \multirow{3}{*}{Session-Disj.}
+      & $0.80$ & $81.93\%$ & $18.06\%$ & $91.28$ & $0.7943$ \\
+      & $\mathbf{0.90}$ & $\mathbf{77.93\%}$ & $\mathbf{22.07\%}$ & $\mathbf{92.30}$ & $\mathbf{0.8115}$ \\
+      & $1.01$ (Full) & $0.00\%$ & $100.0\%$ & $92.23$ & $0.8014$ \\
+    \cmidrule{2-6}
+    \multirow{4}{*}{Episode-Disj.}
+      & $0.70$ & $59.18\%$ & $40.82\%$ & $66.57$ & $0.5619$ \\
+      & $0.90$ & $25.06\%$ & $74.94\%$ & $82.43$ & $0.6533$ \\
+      & $\mathbf{0.95}$ & $\mathbf{6.37\%}$ & $\mathbf{93.63\%}$ & $\mathbf{84.19}$ & $\mathbf{0.6809}$ \\
+      & $1.01$ (Full) & $0.00\%$ & $100.0\%$ & $84.57$ & $0.6858$ \\
+    \midrule
+    \multicolumn{6}{l}{\textbf{B. Split Conformal Calibration ($\alpha = 0.05$, Target $= 95.0\%$)}} \\
+    \textbf{Tier} & \textbf{Scenario} & \textbf{Emp.\ Cov.} & \textbf{Set Size} & \textbf{Sing.\ \%} & \textbf{Sing.\ Acc.} \\
+    \midrule
+    \multirow{4}{*}{Session-Disj.}
+      & Clean & $89.63\%$ & $0.96$ & $95.37\%$ & $93.90\%$ \\
+      & IoT Drift (S5) & $67.29\%$ & $0.71$ & $70.67\%$ & $95.43\%$ \\
+      & Cam Blur (S5) & $26.27\%$ & $0.38$ & $37.81\%$ & $84.14\%$ \\
+      & Joint (S5) & $3.14\%$ & $0.34$ & $31.80\%$ & $22.25\%$ \\
+    \cmidrule{2-6}
+    \multirow{4}{*}{Episode-Disj.}
+      & Clean & $87.03\%$ & $1.10$ & $91.26\%$ & $88.38\%$ \\
+      & IoT Drift (S5) & $84.47\%$ & $1.41$ & $60.72\%$ & $81.57\%$ \\
+      & Cam Blur (S5) & $41.05\%$ & $1.39$ & $51.79\%$ & $30.72\%$ \\
+      & Joint (S5) & $11.81\%$ & $1.48$ & $37.66\%$ & $12.20\%$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Operational Breakdown Under Episode Shift}
+\label{sec:deployment}
+Finally, Table~\ref{tab:deployment} and Figure~\ref{fig:episode_breakdown} quantify how cross-greenhouse episode shift alters edge deployment economics and statistical guarantees:
+
+\paragraph{Early-Exit Compute Collapse.}
+Within monitored greenhouse episodes (\emph{Session-Disjoint}), setting IoT exit threshold $\theta = 0.90$ bypasses camera activation on $77.93\%$ of inspections (waking \texttt{MobileNetV3-Large} on only $22.07\%$ of samples) while slightly improving accuracy ($92.30\%$ vs.\ $92.23\%$) and Macro-F1 ($0.8115$ vs.\ $0.8014$). On unseen greenhouses (\emph{Episode-Disjoint}), however, \texttt{StaticIoTMLP} is simultaneously miscalibrated and less accurate ($72.06\%$): saving $59.18\%$ of FLOPs ($\theta=0.70$) crashes system accuracy to $66.57\%$, and preserving near-baseline accuracy ($84.19\%$ at $\theta=0.95$) saves just $\mathbf{6.37\%}$ of CNN compute ($93.63\%$ camera wakeups). Thus, sensor-triggered camera duty-cycling is viable only after local site calibration.
+
+\paragraph{Conformal Non-Exchangeability Breakdown.}
+At $\alpha = 0.05$ ($95.0\%$ nominal coverage), split conformal prediction achieves only $89.63\%$ clean empirical coverage on \emph{Session-Disjoint} and $\mathbf{87.03\%}$ on \emph{Episode-Disjoint} ($7.97$ points below nominal guarantee). Because validation and test sets partition discrete greenhouse episodes rather than i.i.d.\ draws, cluster-level distribution shift violates conformal exchangeability~\cite{barber2023conformal}. Under unmodeled Severity-$5$ optical blur and dual blur+drift, empirical coverage plunges further to $26.27\%$ / $41.05\%$ and $3.14\%$ / $11.81\%$, confirming that post-hoc conformal quantiles on standard fusion logits cannot substitute for OOD-aware reliability routing~\cite{tibshirani2019conformal}.
+
+\section{Discussion and Benchmark Design Guidelines}
+\label{sec:discussion}
+
+Our findings reconcile a long-standing tension in precision-agriculture AI: why multimodal IoT+vision systems appear near-infallible in benchmark papers yet struggle when transferred to commercial farms. Environmental telemetry operates at the spatial scale of an entire greenhouse zone and the temporal scale of multi-day weather fronts, whereas foliar lesions vary leaf-by-leaf. Consequently, pairing thousands of close-up leaf photographs with shared room-level telemetry creates an extreme group-replication imbalance ($5{,}767$ photos vs.\ $98$ independent episodes). Based on our forensic and architectural study, we propose four concrete guidelines for future agricultural multimodal benchmarks:
+\begin{enumerate}
+  \item \textbf{Mandatory Connected-Component Episode Auditing:} Hash-based CSV deduplication is necessary but insufficient for rolling-window time series. Benchmarks must construct timestamp--value overlap graphs, publish zero-learning hash-lookup baselines, and report episode-disjoint transfer alongside session-disjoint monitoring.
+  \item \textbf{Minimum Multi-Facility Class Support:} Six of $19$ major classes in LG/DACON originate from $1$--$2$ physical episodes, making cross-facility generalization mathematically unidentifiable for those diseases. Future data collection should prioritize $\ge 10$ independent facilities/seasons per disease stage over capturing hundreds of redundant photos per visit.
+  \item \textbf{Equal-Augmentation Baselines for Dynamic Routers:} Whenever a proposed fusion router trains with simulated corruptions or modality dropout, authors must report a simple baseline (\texttt{GMU+CorrAug}) under the identical training curriculum, justifying additional router complexity through exact formal invariants (Proposition~\ref{prop:recovery}) or auditability rather than conflated accuracy gains.
+  \item \textbf{Deployment-Regime Matching:} When target greenhouses are continuously monitored, fault-trained routing (\texttt{FTRM-Net}) or zero-tax clean-only OOD routing (\texttt{TTR-OOD}) plus sensor-first early-exit deliver substantial robustness and $78\%$ compute savings. For zero-shot deployment to uncalibrated farms, unimodal leaf vision augmented with clean-manifold OOD fallback avoids negative transfer from out-of-domain telemetry.
+\end{enumerate}
+
+\paragraph{Limitations.} While our $21$-scenario fault suite spans unseen corruption families (\texttt{motion\_blur}, \texttt{overexposure}) and extreme intensities, physical greenhouse hardware faults (e.g., fungal biofilm growth on humidity probes or non-uniform water-droplet refraction on lenses) exhibit complex spatial-temporal correlations beyond parametric corruptions. Collecting real paired clean/degraded dual-sensor field benchmarks across $\ge 100$ independent farms remains a high-priority direction for agricultural robotics.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented a forensic shortcut audit, a deterministic three-tier evaluation benchmark, and a comprehensive hardware fault-tolerance study on the official $5{,}767$-sample LG AI Research / DACON Smart-Greenhouse Crop Disease dataset. By uncovering $764$ dual-logger CSV anomalies, a $90.85\%$ zero-learning hash-lookup shortcut on random splits, and a $98$-episode connected-component bottleneck, we separated within-greenhouse multimodal gains ($+7.08$ Macro-F1 on \emph{Session-Disjoint}) from cross-greenhouse episode overfitting (\emph{Episode-Disjoint}). Across $21$ optical and telemetry failure scenarios, we showed that fault-augmented routing (\texttt{FTRM-Net}) and clean-only test-time OOD routing (\texttt{TTR-OOD}) overcome catastrophic fusion failures with exact unplugged recovery and zero clean-accuracy tax, while exposing how episode non-exchangeability governs early-exit compute savings and conformal risk guarantees. All code, split manifests, multi-seed logs, and verification tests are publicly released to support rigorous, reproducible agricultural ML research.
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

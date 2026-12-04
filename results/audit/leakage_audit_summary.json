@@ -1,0 +1,82 @@
+{
+  "total_real_samples": 5767,
+  "total_classes_raw": 25,
+  "total_exact_csv_sessions": 785,
+  "total_physical_episodes": 98,
+  "duplicate_timestamp_multi_logger_files": 764,
+  "single_episode_classes_gt30_rows": [
+    "2_a5_2",
+    "3_b3_1",
+    "3_b8_1",
+    "5_00_0",
+    "5_b6_1",
+    "5_b7_1"
+  ],
+  "tail_classes_lt30_rows": [
+    "6_a11_2",
+    "6_a12_1",
+    "6_a12_2",
+    "6_b4_1",
+    "6_b4_3",
+    "6_b5_1"
+  ],
+  "per_seed_split_audit": [
+    {
+      "seed": 42,
+      "random19_train_n": 3962,
+      "random19_val_n": 849,
+      "random19_test_n": 849,
+      "random19_exact_session_leak_pct": 95.29,
+      "random19_episode_overlap_pct": 99.76,
+      "random19_session_lookup_acc_pct": 90.11,
+      "session19_train_n": 3962,
+      "session19_val_n": 849,
+      "session19_test_n": 849,
+      "session19_exact_session_leak_pct": 0.0,
+      "session19_episode_overlap_pct": 95.76,
+      "episode16_train_n": 3341,
+      "episode16_val_n": 718,
+      "episode16_test_n": 717,
+      "episode16_exact_session_leak_pct": 0.0,
+      "episode16_episode_overlap_pct": 0.0
+    },
+    {
+      "seed": 123,
+      "random19_train_n": 3962,
+      "random19_val_n": 849,
+      "random19_test_n": 849,
+      "random19_exact_session_leak_pct": 95.88,
+      "random19_episode_overlap_pct": 99.88,
+      "random19_session_lookup_acc_pct": 91.05,
+      "session19_train_n": 3962,
+      "session19_val_n": 849,
+      "session19_test_n": 849,
+      "session19_exact_session_leak_pct": 0.0,
+      "session19_episode_overlap_pct": 90.69,
+      "episode16_train_n": 3341,
+      "episode16_val_n": 718,
+      "episode16_test_n": 717,
+      "episode16_exact_session_leak_pct": 0.0,
+      "episode16_episode_overlap_pct": 0.0
+    },
+    {
+      "seed": 999,
+      "random19_train_n": 3962,
+      "random19_val_n": 849,
+      "random19_test_n": 849,
+      "random19_exact_session_leak_pct": 96.0,
+      "random19_episode_overlap_pct": 99.88,
+      "random19_session_lookup_acc_pct": 91.4,
+      "session19_train_n": 3962,
+      "session19_val_n": 849,
+      "session19_test_n": 849,
+      "session19_exact_session_leak_pct": 0.0,
+      "session19_episode_overlap_pct": 96.7,
+      "episode16_train_n": 3341,
+      "episode16_val_n": 718,
+      "episode16_test_n": 717,
+      "episode16_exact_session_leak_pct": 0.0,
+      "episode16_episode_overlap_pct": 0.0
+    }
+  ]
+}

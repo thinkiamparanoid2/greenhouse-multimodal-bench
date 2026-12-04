@@ -1,0 +1,4 @@
+seed,random19_train_n,random19_val_n,random19_test_n,random19_exact_session_leak_pct,random19_episode_overlap_pct,random19_session_lookup_acc_pct,session19_train_n,session19_val_n,session19_test_n,session19_exact_session_leak_pct,session19_episode_overlap_pct,episode16_train_n,episode16_val_n,episode16_test_n,episode16_exact_session_leak_pct,episode16_episode_overlap_pct
+42,3962,849,849,95.29,99.76,90.11,3962,849,849,0.0,95.76,3341,718,717,0.0,0.0
+123,3962,849,849,95.88,99.88,91.05,3962,849,849,0.0,90.69,3341,718,717,0.0,0.0
+999,3962,849,849,96.0,99.88,91.4,3962,849,849,0.0,96.7,3341,718,717,0.0,0.0

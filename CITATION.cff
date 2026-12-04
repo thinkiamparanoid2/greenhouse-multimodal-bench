@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this benchmark, audit protocol, or code, please cite it as below."
+title: "greenhouse-multimodal-bench: Episode-Shortcut Auditing and Fault-Tolerant Multimodal Fusion for Smart-Greenhouse Crop Disease Diagnosis"
+type: software
+license: MIT
+repository-code: "https://github.com/thinkiamparanoid2/greenhouse-multimodal-bench"
+date-released: 2026-12-04
+version: 1.0.0
+authors:
+  - given-names: Ishmam Rashid
+    family-names: Bhuiyan
+    affiliation: BRAC University
+keywords:
+  - multimodal learning
+  - shortcut learning
+  - data leakage audit
+  - fault-tolerant fusion
+  - out-of-distribution routing
+  - conformal prediction
+  - precision agriculture
