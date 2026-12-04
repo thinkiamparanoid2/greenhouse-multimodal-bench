@@ -1,4 +1,4 @@
-# greenhouse-multimodal-bench
+# greenhouse-multimodal-automation
 
 **Episode-Shortcut Auditing and Fault-Tolerant Multimodal Fusion for Smart-Greenhouse Crop Disease Diagnosis**
 
